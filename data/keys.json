@@ -1,38 +1,38 @@
 {
-  "version": "09d70670b425a0eb53adbd90cc339db6ce6d4f0e2da31f58a6e5cfb6f924c77e",
-  "last_checked": "2026-12-01T10:04:44.414Z",
-  "last_updated": "2026-12-01T10:04:44.414Z",
+  "version": "784e6169c67c0075dcd738c36602b2c98dd52b122d19216c01fc7d1035ee20e0",
+  "last_checked": "2026-12-01T11:03:47.965Z",
+  "last_updated": "2026-12-01T11:03:47.965Z",
   "hsw": {
     "cipher": "AES-256-GCM",
-    "request_key": "401141fc7b7117130c536b006fa00e2adec2bf702c15ed69f4990cdbb4475a91",
+    "request_key": "a6ed59f99daad3f151100337fe33d6a6e43ecd8e68cd17d67b9db34d799a4c64",
     "request_wire": "iv(12) || ct(N) || tag(16)",
-    "response_key": "91e1943d1baf05482668f9011a4abc994b9d5ec60934ea1cbbf136dadfe6609d",
+    "response_key": "7910822cced61c0d8e84710736e8c0ba6cd7f3fc174aa49eb4f5aba7f7b04f05",
     "response_wire": "iv(12) || ct(N) || tag(16)",
     "verified": true,
     "verification": "request_key: GCM-decrypting hsw(1, pt) under it returns pt. response_key: hsw(0, iv||GCM(key,iv,pt)||tag) returns pt. Both checked against this build's own WASM module.",
     "extraction_method": "fixslice bitslice write interception + module oracle",
-    "bundle_sri": "sha256-roP7L2J7ElavtHgDU6vbqkVJko+q6iwoNBdqrngz1Ek=",
-    "bundle_sha256": "ae83fb2f627b1256afb4780353abdbaa4549928faaea2c2834176aae7833d449",
-    "wasm_sha256": "0ae5fe5bf568859ff894f2e015fef7b3ef3d93c6457abeda0f16b265a774d8e7",
+    "bundle_sri": "sha256-BIW1yylRYc7FdG9YCji3B4shbu/vFpjAIskb3eiDu1E=",
+    "bundle_sha256": "0485b5cb295161cec5746f580a38b7078b216eefef1698c022c91bdde883bb51",
+    "wasm_sha256": "f32a3d21fcfa9049a986a0599dd5c592826d1f11fe1424fe5e48015bdf02d00a",
     "functions": {
-      "u32_writer": 651,
+      "u32_writer": 1033,
       "fixslice_functions": [
-        473,
-        985
+        722,
+        891
       ]
     },
-    "extracted_at": "2026-12-01T10:04:44.414Z"
+    "extracted_at": "2026-12-01T11:03:47.965Z"
   },
   "hsj": {
     "cipher": "AES-256-GCM",
-    "request_key": "401141fc7b7117130c536b006fa00e2adec2bf702c15ed69f4990cdbb4475a91",
+    "request_key": "a6ed59f99daad3f151100337fe33d6a6e43ecd8e68cd17d67b9db34d799a4c64",
     "request_wire": "iv(12) || ct(N) || tag(16)",
-    "response_key": "91e1943d1baf05482668f9011a4abc994b9d5ec60934ea1cbbf136dadfe6609d",
+    "response_key": "7910822cced61c0d8e84710736e8c0ba6cd7f3fc174aa49eb4f5aba7f7b04f05",
     "response_wire": "iv(12) || ct(N) || tag(16)",
     "verified": true,
     "matches_hsw": true,
     "verification": "request_key: hsj(1, pt) decrypts under the hsw request_key. response_key: hsj(0, iv||GCM(response_key,iv,pt)||tag) returns pt. Checked against hsj's own bundle \u2014 confirms hsj shares the hsw keys.",
     "extraction_method": "hsj oracle key-equivalence (shares hsw keys)",
-    "extracted_at": "2026-12-01T10:04:44.414Z"
+    "extracted_at": "2026-12-01T11:03:47.965Z"
   }
 }
