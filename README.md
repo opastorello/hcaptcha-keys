@@ -92,14 +92,20 @@ response_key = bytes.fromhex(k["hsw"]["response_key"])
 | `version` | the hCaptcha asset build hash the keys belong to |
 | `hsw.request_key` | `encrypt_req_data` — `window.hsw(1, …)` (client → server) |
 | `hsw.response_key` | `decrypt_resp_data` — `window.hsw(0, …)` (server → client) |
-| `*_wire` | AEAD byte layout: `iv(12) \|\| ct(N) \|\| tag(16)` |
+| `*_wire` | AEAD byte layout **for this build** — read it, it varies across builds (e.g. `iv(12) \|\| ct(N) \|\| tag(16)` now, `ct(N) \|\| tag(16) \|\| iv(12)` on some builds). Don't hard-code the order. |
 | `hsj` | the fingerprint / `inspekt_client` bundle; included only when verified to reuse the hsw keys (`matches_hsw`), else omitted |
 
 Keys are **build-static** and rotate with the asset build (several times a day).
+`data/keys.json` reflects the **most recent hourly CI run**, so it can trail the
+live build by up to the CI interval (~1 h); trigger the workflow (or run it
+yourself, below) to refresh on demand.
 
 ## Examples
 
 ### Encrypt / decrypt (Python, pure AES — no WASM)
+
+The AEAD byte layout **varies by build**, so parse it from the published
+`*_wire` field instead of hard-coding the order (see [Schema](#schema)).
 
 ```python
 import json, os
@@ -109,17 +115,26 @@ k = json.load(open("data/keys.json"))["hsw"]
 request_key  = bytes.fromhex(k["request_key"])
 response_key = bytes.fromhex(k["response_key"])
 
-def hsw_encrypt(pt: bytes, key: bytes) -> bytes:     # -> iv(12) || ct || tag(16)
-    iv = os.urandom(12)
+IV_LEN, TAG_LEN = 12, 16
+
+def _order(wire: str):                                # "iv(12) || ct(N) || tag(16)" -> ["iv","ct","tag"]
+    return [p.strip().split("(")[0] for p in wire.split("||")]
+
+def hsw_encrypt(pt: bytes, key: bytes, wire: str) -> bytes:
+    iv = os.urandom(IV_LEN)
     ct, tag = AES.new(key, AES.MODE_GCM, nonce=iv).encrypt_and_digest(pt)
-    return iv + ct + tag
+    piece = {"iv": iv, "ct": ct, "tag": tag}
+    return b"".join(piece[name] for name in _order(wire))
 
-def hsw_decrypt(blob: bytes, key: bytes) -> bytes:
-    iv, ct, tag = blob[:12], blob[12:-16], blob[-16:]
-    return AES.new(key, AES.MODE_GCM, nonce=iv).decrypt_and_verify(ct, tag)
+def hsw_decrypt(blob: bytes, key: bytes, wire: str) -> bytes:
+    size = {"iv": IV_LEN, "tag": TAG_LEN, "ct": len(blob) - IV_LEN - TAG_LEN}
+    parts, i = {}, 0
+    for name in _order(wire):
+        parts[name], i = blob[i:i + size[name]], i + size[name]
+    return AES.new(key, AES.MODE_GCM, nonce=parts["iv"]).decrypt_and_verify(parts["ct"], parts["tag"])
 
-blob = hsw_encrypt(b"hello", request_key)
-assert hsw_decrypt(blob, request_key) == b"hello"
+blob = hsw_encrypt(b"hello", request_key, k["request_wire"])
+assert hsw_decrypt(blob, request_key, k["request_wire"]) == b"hello"
 ```
 
 ### Inspect a captured `getcaptcha` response (protocol analysis)
@@ -129,7 +144,8 @@ plaintext is **msgpack**:
 
 ```python
 import msgpack
-pt = hsw_decrypt(open("getcaptcha_response.bin", "rb").read(), response_key)
+blob = open("getcaptcha_response.bin", "rb").read()
+pt = hsw_decrypt(blob, response_key, k["response_wire"])
 challenge = msgpack.unpackb(pt, raw=False, strict_map_key=False)
 
 print(challenge["request_type"])        # e.g. "image_label_area_select"
@@ -146,15 +162,18 @@ Full field reference: [`research/protocol.md`](research/protocol.md).
 const crypto = require("crypto");
 const k = require("./data/keys.json").hsw;
 const key = Buffer.from(k.response_key, "hex");
+const IV_LEN = 12, TAG_LEN = 16;
 
-function hswDecrypt(blob) {                   // iv(12) || ct || tag(16)
-  const iv = blob.subarray(0, 12);
-  const tag = blob.subarray(blob.length - 16);
-  const ct = blob.subarray(12, blob.length - 16);
-  const d = crypto.createDecipheriv("aes-256-gcm", key, iv);
-  d.setAuthTag(tag);
-  return Buffer.concat([d.update(ct), d.final()]);
+function hswDecrypt(blob, wire) {             // wire e.g. "iv(12) || ct(N) || tag(16)"
+  const order = wire.split("||").map(s => s.trim().split("(")[0]);
+  const size = { iv: IV_LEN, tag: TAG_LEN, ct: blob.length - IV_LEN - TAG_LEN };
+  const parts = {}; let i = 0;
+  for (const name of order) { parts[name] = blob.subarray(i, i + size[name]); i += size[name]; }
+  const d = crypto.createDecipheriv("aes-256-gcm", key, parts.iv);
+  d.setAuthTag(parts.tag);
+  return Buffer.concat([d.update(parts.ct), d.final()]);
 }
+// hswDecrypt(fs.readFileSync("getcaptcha_response.bin"), k.response_wire)
 ```
 
 ## Verification

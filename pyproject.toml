@@ -9,7 +9,7 @@ description = "hCaptcha hsj/hsw master-key extraction — byte-accurate per buil
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
-authors = [{ name = "jujucodings" }]
+authors = [{ name = "opastorello" }]
 dependencies = [
     "pycryptodome>=3.20",
     "xxhash>=3.4",
