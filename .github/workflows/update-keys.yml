@@ -1,16 +1,20 @@
 name: Update keys
 
-# Runs every hour (and on manual dispatch). Detects the current hCaptcha
+# Runs once a day (and on manual dispatch). Detects the current hCaptcha
 # build and, when it rotated, extracts + verifies both AES-256 keys locally
 # (write-interception extractor, no third-party feed) and writes
 # data/keys.json + data/history/<version>.json in a stable published schema.
 # When the build is unchanged it only bumps last_checked (heartbeat).
 #
+# Daily cadence is a liveness/validation heartbeat (the repo is private now, so
+# this conserves Actions minutes); builds rotate several times a day, so a daily
+# run will miss most builds — trigger workflow_dispatch to grab a specific one.
+#
 # Runtime: ~1-2 min (one extraction + 3 oracle verifications). Free-tier OK.
 
 on:
   schedule:
-    - cron: "0 * * * *"          # top of every hour, UTC
+    - cron: "17 6 * * *"         # daily at 06:17 UTC (offset from :00 to dodge cron congestion)
   workflow_dispatch: {}          # manual trigger from the Actions tab
 
 permissions:
