@@ -1,7 +1,7 @@
 {
   "version": "ba74db99447a7c31ccd6612644b6af527ca9fb74358b28ec1271d3b09905455c",
-  "last_checked": "2026-12-02T04:03:36.418Z",
-  "last_updated": "2026-12-02T04:03:36.418Z",
+  "last_checked": "2026-12-02T08:04:57.323Z",
+  "last_updated": "2026-12-02T08:04:57.323Z",
   "hsw": {
     "cipher": "AES-256-GCM",
     "request_key": "237bc1f1ccdcf178088f0bbede6dc1f2de495ba1ca342ca6d9442b113c351018",
@@ -21,7 +21,7 @@
         1087
       ]
     },
-    "extracted_at": "2026-12-02T04:03:36.418Z"
+    "extracted_at": "2026-12-02T08:04:57.323Z"
   },
   "hsj": {
     "cipher": "AES-256-GCM",
@@ -33,6 +33,6 @@
     "matches_hsw": true,
     "verification": "request_key: hsj(1, pt) decrypts under the hsw request_key. response_key: hsj(0, iv||GCM(response_key,iv,pt)||tag) returns pt. Checked against hsj's own bundle \u2014 confirms hsj shares the hsw keys.",
     "extraction_method": "hsj oracle key-equivalence (shares hsw keys)",
-    "extracted_at": "2026-12-02T04:03:36.418Z"
+    "extracted_at": "2026-12-02T08:04:57.323Z"
   }
 }
