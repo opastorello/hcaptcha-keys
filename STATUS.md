@@ -55,6 +55,28 @@ time. *Illustrative snapshot* (build `ba74db99…`; **rotates** — read
 > that build; switching to **writer** interception recovered both masters, which
 > is what the CI now publishes. This document has been updated to match.
 
+## Which build? (discovery is bucketed)
+
+`version.latest_version()` asks hCaptcha's `checksiteconfig` which asset build is
+current. hCaptcha serves **several builds concurrently**, and the one returned is
+bucketed by `(host, sitekey, caller IP)`. Measured 2026-12-02 within the same
+minute:
+
+| Bucket | Build |
+|--------|-------|
+| dummy host/sitekey, **residential** IP | `f84a35c…` (matched the live browser) |
+| Discord host+sitekey, residential IP   | `9d4a3323…` |
+| dummy host/sitekey, **datacenter** (CI) IP | `7468f66c…` |
+
+Three concurrent live builds, each with **different** keys — none is "wrong".
+
+- Pin an **exact** build (bucket/IP-independent): `--version <hash>` — the bundle
+  is served by hash at `newassets.hcaptcha.com/c/<hash>/`.
+- Track a **real site's** bucket: `--host` / `--sitekey` (or `HCAPTCHA_HOST` /
+  `HCAPTCHA_SITEKEY`, also wired as CI repo variables). This narrows the gap, but
+  the runner's datacenter IP is itself a bucket factor, so it does not guarantee a
+  match with a residential browser session.
+
 ## Two local layers (no third parties)
 
 | Layer | What it is | When it is used |

@@ -38,12 +38,28 @@ def main() -> int:
     ap.add_argument("--data-dir", default="data")
     ap.add_argument("--version", default=None,
                     help="pin a build hash (default: current live build)")
+    ap.add_argument("--host", default=None,
+                    help="checksiteconfig host bucket "
+                         "(default: $HCAPTCHA_HOST or accounts.hcaptcha.com)")
+    ap.add_argument("--sitekey", default=None,
+                    help="checksiteconfig sitekey bucket "
+                         "(default: $HCAPTCHA_SITEKEY or the dummy all-zeros key)")
     args = ap.parse_args()
 
     os.makedirs(os.path.join(args.data_dir, "history"), exist_ok=True)
     keys_path = os.path.join(args.data_dir, "keys.json")
 
-    version = args.version or _v.latest_version()
+    if args.version:
+        version = args.version
+    else:
+        # Which build hCaptcha serves is bucketed by (host, sitekey, caller IP).
+        # Point host/sitekey at a real target site to track the build that site
+        # serves; otherwise the dummy bucket just yields *a* current live build
+        # (which may differ from what a real browser session gets, same instant).
+        host = args.host or os.environ.get("HCAPTCHA_HOST") or "accounts.hcaptcha.com"
+        sitekey = args.sitekey or os.environ.get("HCAPTCHA_SITEKEY") or _v.DUMMY_SITEKEY
+        print(f"bucket: host={host} sitekey={sitekey[:8]}..", file=sys.stderr)
+        version = _v.latest_version(host=host, sitekey=sitekey)
     existing = None
     if os.path.exists(keys_path):
         try:

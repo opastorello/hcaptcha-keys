@@ -59,6 +59,11 @@ jobs:
         id: run
         env:
           PYTHONUNBUFFERED: "1"
+          # Optional: set repo variables HCAPTCHA_HOST / HCAPTCHA_SITEKEY to a real
+          # target site so the feed tracks the build THAT site serves. Unset = the
+          # default dummy bucket (yields any one current live build).
+          HCAPTCHA_HOST: ${{ vars.HCAPTCHA_HOST }}
+          HCAPTCHA_SITEKEY: ${{ vars.HCAPTCHA_SITEKEY }}
         run: |
           set -euo pipefail
           STATUS=""

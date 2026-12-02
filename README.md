@@ -97,8 +97,11 @@ response_key = bytes.fromhex(k["hsw"]["response_key"])
 
 Keys are **build-static** and rotate with the asset build (several times a day).
 `data/keys.json` reflects the **most recent hourly CI run**, so it can trail the
-live build by up to the CI interval (~1 h); trigger the workflow (or run it
-yourself, below) to refresh on demand.
+live build by up to the CI interval (~1 h). hCaptcha also serves **several builds
+concurrently** — which one you get is bucketed by host, sitekey **and caller IP** —
+so the CI (datacenter IP) can land on a different live build than your own browser
+at the same instant. It is still a valid live build; to target one **exact** build,
+pin it with `--version` (see [Run it yourself](#run-it-yourself)).
 
 ## Examples
 
@@ -222,6 +225,20 @@ tests/                      schema + crypto unit tests
 pip install pycryptodome xxhash msgpack jsbeautifier requests
 npm ci                      # jsdom + canvas (Node 18+)
 python tools/update_keys.py --data-dir data
+```
+
+Pick a specific build instead of the default dummy bucket:
+
+```bash
+# any build, by hash — bucket/IP-independent, most reliable for an exact match:
+python tools/update_keys.py --version <build-hash> --data-dir data
+
+# track a real site's bucket (host + sitekey of the site you target):
+HCAPTCHA_HOST=yoursite.com HCAPTCHA_SITEKEY=<sitekey> \
+  python tools/update_keys.py --data-dir data
+#   (or the --host / --sitekey flags; set repo variables of the same names to
+#    apply them in CI. Caller IP is also a bucket factor, so matching host+sitekey
+#    narrows but does not guarantee a match with a residential browser session.)
 ```
 
 ## Research notes
