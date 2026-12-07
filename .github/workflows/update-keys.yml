@@ -1,6 +1,6 @@
 name: Update keys
 
-# Runs every hour (and on manual dispatch). Detects the current hCaptcha
+# Runs every 30 minutes (and on manual dispatch). Detects the current hCaptcha
 # build and, when it rotated, extracts + verifies both AES-256 keys locally
 # (write-interception extractor, no third-party feed) and writes
 # data/keys.json + data/history/<version>.json in a stable published schema.
@@ -10,7 +10,7 @@ name: Update keys
 
 on:
   schedule:
-    - cron: "0 * * * *"          # top of every hour, UTC
+    - cron: "*/30 * * * *"        # every 30 minutes, UTC
   workflow_dispatch: {}          # manual trigger from the Actions tab
 
 permissions:

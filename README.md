@@ -1,14 +1,14 @@
 # hcaptcha-keys
 
 [![Update keys](https://github.com/opastorello/hcaptcha-keys/actions/workflows/update-keys.yml/badge.svg)](https://github.com/opastorello/hcaptcha-keys/actions/workflows/update-keys.yml)
-![updates hourly](https://img.shields.io/badge/updates-hourly-brightgreen)
+![updates every 30 min](https://img.shields.io/badge/updates-every%2030%20min-brightgreen)
 ![last commit](https://img.shields.io/github/last-commit/opastorello/hcaptcha-keys)
 ![cipher](https://img.shields.io/badge/cipher-AES--256--GCM-blue)
 ![verified](https://img.shields.io/badge/keys-verified-success)
 ![license](https://img.shields.io/github/license/opastorello/hcaptcha-keys)
 
 > **Auto-updating hCaptcha AES-256 keys** — extracted and verified **independently**
-> from hCaptcha's own bundle, every hour. No third-party key feed.
+> from hCaptcha's own bundle, every 30 minutes. No third-party key feed.
 
 The current build's `request_key` / `response_key` live in
 **[`data/keys.json`](data/keys.json)**; every build ever seen is archived under
@@ -96,8 +96,8 @@ response_key = bytes.fromhex(k["hsw"]["response_key"])
 | `hsj` | the fingerprint / `inspekt_client` bundle; included only when verified to reuse the hsw keys (`matches_hsw`), else omitted |
 
 Keys are **build-static** and rotate with the asset build (several times a day).
-`data/keys.json` reflects the **most recent hourly CI run**, so it can trail the
-live build by up to the CI interval (~1 h). hCaptcha also serves **several builds
+`data/keys.json` reflects the **most recent CI run** (every 30 min), so it can trail
+the live build by up to ~30 min. hCaptcha also serves **several builds
 concurrently** — which one you get is bucketed by host, sitekey **and caller IP** —
 so the CI (datacenter IP) can land on a different live build than your own browser
 at the same instant. It is still a valid live build; to target one **exact** build,
@@ -213,7 +213,7 @@ See [`STATUS.md`](STATUS.md) and `src/hcaptcha/hsw_keys_local.py`.
 data/keys.json              current build's verified keys
 data/history/<version>.json per-build archive
 tools/update_keys.py        CI runner (detect build → extract → write)
-.github/workflows/          hourly workflow
+.github/workflows/          30-minute CI workflow
 src/hcaptcha/               the extractor (hsw_keys_local, hsj_keys_local, …)
 research/                   protocol & defense analysis (SUMMARY.md first)
 tests/                      schema + crypto unit tests
