@@ -22,7 +22,7 @@ Standard Hashcash v1::
 
     1:bits:date:resource:ext:rand:counter
 
-* ``bits``     — leading-zero-bit difficulty, from JWT payload's ``d`` field
+* ``bits``     — leading-zero-bit difficulty, from JWT payload's ``s`` field
 * ``date``     — ``YYYYMMDD`` (rust-hashcash's default; the
                  "2006-01-02" reference in hCaptcha's docs is Go's
                  strftime sample, NOT the literal output format)
@@ -206,9 +206,11 @@ def solve_jwt(req_jwt: str, *, ts: int | float | None = None,
         return base64.urlsafe_b64decode(s.replace("_", "/").replace("-", "+"))
 
     payload = json.loads(_b64u(parts[1]))
-    bits = int(payload.get("d", 0))
+    # Field mapping confirmed 2026-12-07: `s` is the bit-difficulty (not `d`).
+    # `d` is a 296-byte opaque blob on current builds; `s` is the integer.
+    bits = int(payload.get("s", 0))
     if bits <= 0:
-        raise ValueError(f"JWT has no positive difficulty (d={payload.get('d')!r})")
+        raise ValueError(f"JWT has no positive difficulty (s={payload.get('s')!r})")
 
     if resource_field == "payload_json":
         # JSON.stringify with no separators argument uses {", "} in browsers;

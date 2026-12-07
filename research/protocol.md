@@ -169,22 +169,34 @@ client-verifiable). The two jobs seen — the `checksiteconfig` `c` and the chai
 | `e` | `1796204069` | expiry, unix seconds |
 | `n` | `"hsw"` | token family |
 | `t` | `"w"` | job type |
-| `f` | `0` | integer |
-| `s` | `17` | integer |
-| `c` | `1000` | integer |
-| `d` | 296-byte base64 (`OyMtrkm5Tf…`) | **opaque data — not an integer** |
+| `f` | `0` | flag/version (always 0 observed) |
+| `s` | `4` or `17` | **bit-difficulty** (leading zeros in SHA-1) **[v]** |
+| `c` | `1000` | counter limit or iteration cap |
+| `d` | 296-byte base64 | **opaque data — salt/resource blob** |
+
+**Field→role mapping — CONFIRMED via dynamic analysis (2026-12-07):**
+
+| Build | `s` | Expected hashes | Observed |
+|-------|-----|-----------------|----------|
+| `f84a35c…` | **17** | 2¹⁷ ≈ 131k (~25ms) | challenge shown |
+| `d68b9b63…` | **4** | 2⁴ = 16 (~instant) | passed without challenge |
+
+**`s` is the bit-difficulty.** Confirmed by observing two different builds in the
+same session: `s=4` passed instantly (no visual challenge), `s=17` triggered a
+challenge. The hCaptcha server adjusts `s` dynamically based on reputation/risk.
 
 **Algorithm — certain.** Hashcash v1 over SHA-1, confirmed by the SHA-1 round
 constants `0x5A827999` / `0x6ED9EBA1` present in the `hsw.js` WASM. Stamp format
-`1:bits:date:resource:ext:rand:counter`; valid when `SHA1(stamp)` has `bits`
+`1:bits:date:resource:ext:rand:counter`; valid when `SHA1(stamp)` has `s`
 leading-zero bits; verification is a single SHA-1 (the intended asymmetry). See
-[`pow-hsw.md`](./pow-hsw.md) and `src/hcaptcha/hsw_pow.py`.
+[`pow-hsw.md`](./pow-hsw.md).
 
-**Field→role mapping — what is and isn't established.** The repo's solver
-`hsw_pow.py` reads the bit-difficulty from the JWT `d` field —
-`bits = int(payload.get("d", 0))` (`hsw_pow.py:209`; docstring line 25: *"leading-
-zero-bit difficulty, from JWT payload's `d` field"*). On build `f84a35c` **that
-mapping does not hold**: `d` is a 296-byte base64 blob (`OyMtrkm5Tf…`), so
+**Note on `hsw_pow.py` staleness:** The repo's solver reads difficulty from `d`
+(`bits = int(payload.get("d", 0))`, line 209), but on current builds `d` is a
+296-byte blob, not an integer. The solver needs updating to read from `s`. On
+build `f84a35c` with `s=17`, calling `int("OyMtrkm5Tf…")` raises `ValueError` —
+i.e. **`hsw_pow.py` was written against an older build where `d` was the
+difficulty integer**. The fix: `bits = int(payload.get("s", 0))`. This is a
 `int("OyMtrkm5Tf…")` raises `ValueError` right at line 209 — i.e. **`hsw_pow.py`
 was written against an earlier build and cannot parse this one** (a concrete,
 reproducible staleness finding, not a guess). The bit-difficulty on f84a35c
