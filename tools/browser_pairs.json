@@ -1,0 +1,39 @@
+{
+  "build": "b41fa4f9419b8ef2fdb993b308aa154941a5522cc37e683bfda946f5a4a80be8",
+  "session_2": {
+    "timestamp": "2026-12-07T23:19",
+    "pairs": [
+      {"iv": "ec9ad59872e3646c133b1aad", "ct48": "0009fa798ba666bc5f3963bcc98a85c7e68a503d9217b24969b656a018b4c63e79bbb6c88b4a804b0b7d732902b4da3f"},
+      {"iv": "2193fb767e0fd7802f25a563", "ct48": "0019274cf8c12f49cf2de086e22f8aabe3073abaad0e159ee16db7b4ce12adbbd316debc7a8dc518198ce519319ec213"},
+      {"iv": "140506046daeca86f2597f26", "ct48": "0009a34df361190c76c8ae9c0bac3399c28949257b3424dfec5ca40bf84fe815db78120c1f9509b2c8ba4914ea70b101"},
+      {"iv": "b246a3447a6bb9897b1e987c", "ct48": "000986133f05a4070462cf981c445bfeac69c8f3beb30027d43dd3f8b819c44c088c835bbb260f344552c6156c92ee30"},
+      {"iv": "3006128fb5c8bca60e914761", "ct48": "001951bf2613ba116189ba116189d82de2b98ad1fc8dd72033b8e87d111bce044119e1b4a361ba09499dd01a5489a8dcf880dd4d"}
+    ],
+    "note": "All CTs start with 0x00 - pt[0]=ks[0] design confirmed"
+  },
+  "session_1": {
+    "build_old": "5709b5d202568c64611af441c4b884400a142a07",
+    "pairs": [
+      {"iv": "2ae5c71c040b5d40d6df7643", "ct_first_16": "00025cd18c4e92e1ed3f7745bc422346"},
+      {"iv": "695e551d7993e16f3227c7a9", "ct_first_16": "0002216f0e179b91c08ff4b6c003dc9a"},
+      {"iv": "c80dc3880dfe11a01c0a8932", "ct_first_16": "0002af7f582579c4151c330b7b3441cf"}
+    ],
+    "note": "Older build - ct starts with 0002"
+  },
+  "analysis": {
+    "cipher": "AES-256-CTR",
+    "counter_format": "IV(12) || BE32(counter)",
+    "key_extraction_status": "BLOCKED",
+    "blocking_issues": [
+      "Key not stored as 32 contiguous bytes",
+      "Key derivation happens inside WASM runtime",
+      "WASM memory hidden in JS closures",
+      "hsw.js (1.7MB) too complex for AST/regex rewriting"
+    ],
+    "viable_next_steps": [
+      "WASM binary patching to log fn 221 (key expansion) locals",
+      "Browser DevTools WASM debugger breakpoints",
+      "Full manual decompilation of fn 221 (18K bytes)"
+    ]
+  }
+}
