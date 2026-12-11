@@ -1,6 +1,6 @@
 {
   "version": "5b80d7be28d5b94eb49485795cde2b370bc6b6437f864c9f4352343542147c9c",
-  "last_checked": "2026-12-11T02:11:57.373Z",
+  "last_checked": "2026-12-11T02:41:11.123Z",
   "last_updated": "2026-12-11T02:11:57.373Z",
   "hsw": {
     "cipher": "AES-256-GCM",
@@ -23,7 +23,8 @@
         1102
       ]
     },
-    "extracted_at": "2026-12-11T02:11:57.373Z"
+    "extracted_at": "2026-12-11T02:11:57.373Z",
+    "last_checked": "2026-12-11T02:41:11.123Z"
   },
   "hsj": {
     "cipher": "AES-256-GCM",
