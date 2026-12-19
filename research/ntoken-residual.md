@@ -855,3 +855,63 @@ encrypt driver. Only then is `AES(K, iv||be32(start)) == ks_block0` a valid
 oracle; the master is still not in linear memory in any plain/expanded form
 observed so far (locals or bitsliced). DevTools WASM breakpoints remain the
 fallback.
+
+---
+
+## Update 2026-12-19 (session 2) — a validated oracle, dead-ends closed, root cause found
+
+The previous update left the memory scans "inconclusive" for want of a true
+keystream. That was the wrong framing: a keystream is not needed to *verify* a
+candidate key. A build-static key `K` is correct iff decrypting a **real
+captured token's ciphertext** with it yields *structured* plaintext.
+
+### The verification oracle (no keystream required)
+
+For a candidate 32-byte `K` and a real token `(iv, ct)`:
+
+```
+pt = ct XOR AES_ECB(K, iv || be32(start + i))   for each 16-byte block i
+```
+
+try `start in {0,1,2}` (CTR vs GCM counter origin) and wire offset `in {0,1}`.
+A correct key yields structured plaintext — `01 00 00 00 00 00 00 00` (u64 = 1)
+markers, many zero bytes, Shannon entropy < 7.2, or > 55% printable — whereas a
+wrong key gives uniform-random bytes. A **self-test** (encrypt synthetic
+structured plaintext under a known key, then recover it through this path)
+confirms the oracle fires on the correct key and not on noise.
+
+### What this rules out (all under the validated oracle)
+
+- **Static code immediates** — every window of 8 `i32.const` (little/big-endian,
+  forward/reversed; 500,698 candidates), `i64.const` quads, and byte-valued
+  `i32.const` runs: none decrypt.
+- **Data section** — all 6 segments (64 KB), raw plus XOR-0xFF / byte-reverse /
+  nibble-swap (256,736 candidates): none decrypt.
+- **Captured runtime reads** (hub `846`, 7,194 reads) and **writes** (the inline
+  Rcon AES functions, 715 writes): no 8-word window (raw or inverse-bitsliced)
+  decrypts.
+- **Post-run linear memory** — the IV, the counter blocks `iv||be32(k)`, the
+  ciphertext, and any natural AES-256 key schedule are all **absent**: the crypto
+  working state is wiped/relocated before `hsw(jwt)` returns.
+
+So the key is **not** a compiled constant, and it never appears in any standard
+layout in any artifact capturable from outside the encryption.
+
+### Root cause — the AES runs inside a bytecode VM
+
+A per-function call census of one `hsw(jwt)` explains why. The most
+AES-arithmetic function (fn `1180`: 662 XORs, 224 `rotl`, 14 KB body) is called
+**355,292** times, and a small helper (fn `762`) **7.47 million** times — orders
+of magnitude above blocks x rounds. These are per-element handlers of a
+**bytecode interpreter**: the AES is virtualized. That is exactly why
+function-scoped read/write capture only ever yields VM bookkeeping (page
+pointers, refcounts) and never clean round keys.
+
+### The remaining lever
+
+Recovering the key now means reverse-engineering the VM itself: locate the
+interpreter dispatch, identify the handlers implementing the logical AES
+key-schedule and round operations, and trace the key through them. That is
+manual, multi-session work. The upside is that the verification oracle above
+makes any future candidate — however it is obtained — instantly checkable, which
+is the piece that was missing before.
