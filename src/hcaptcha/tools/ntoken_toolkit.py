@@ -263,6 +263,50 @@ def find_aes_core_candidates(mod, limit: int = 12) -> list:
     return ranked[:limit]
 
 
+_AES256_RCON = {0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36}
+
+
+def find_rcon_aes_funcs(mod, min_rcon: int = 8, limit: int = 16) -> list:
+    """Locate the **n-token** AES path by its INLINE AES-256 round constants.
+
+    The request/response AES is fixslice (found by its bit-masks) and fires
+    **0x during** ``hsw(jwt)`` — so :func:`find_aes_core_candidates`, which keys
+    on those masks, points at the wrong path for the n-token (verified 2026-12-18;
+    see ``research/ntoken-residual.md``). The n-token AES is a different,
+    VM/table-style implementation that embeds the AES-256 Rcon schedule
+    ``{01,02,04,08,10,1b,20,36,40,80}`` as ``i32.const`` immediates and DOES run
+    during ``hsw(jwt)``.
+
+    Rank every function by how many distinct Rcon values it embeds
+    (``>= min_rcon`` of 10), excluding the fixslice funcs. Returns
+    ``[(func_idx, n_rcon, {'body','shl','writes_u32w'})...]`` best-first.
+    Structural only (no sandbox); confirm membership with a gated
+    :meth:`NTokenToolkit.census_calls` (the real path fires; fixslice does not).
+    """
+    fixslice = set(find_fixslice_ks_funcs(mod))
+    u32w = find_u32_writer(mod)
+    out = []
+    for f in mod.functions:
+        instrs = mod.decode_function(f["func_idx"]) or []
+        if not instrs:
+            continue
+        consts = {o[0] & 0xFFFFFFFF for n, o, _, _ in instrs
+                  if n == "i32.const" and o}
+        nr = len(consts & _AES256_RCON)
+        if nr < min_rcon or f["func_idx"] in fixslice:
+            continue
+        names = Counter(n for n, _, _, _ in instrs)
+        writes = sum(1 for n, o, _, _ in instrs
+                     if n == "call" and o and o[0] == u32w)
+        out.append((f["func_idx"], nr, {
+            "body": f["code_end"] - f["code_start"],
+            "shl": names.get("i32.shl", 0),
+            "writes_u32w": writes,
+        }))
+    out.sort(key=lambda t: (-t[1], -t[2]["writes_u32w"]))
+    return out[:limit]
+
+
 # ===========================================================================
 # Instrumentation builders
 # ===========================================================================
@@ -722,6 +766,62 @@ class NTokenToolkit:
         return {"reads": recs, "slots_used": len(recs), "call_sites": n,
                 "wrapped": n > 0, "token": res["__token"], "err": res["__err"]}
 
+    def capture_writes_in_function(self, target_fn: int,
+                                   writer_idx: Optional[int] = None,
+                                   n_slots: int = 16384,
+                                   ring_base: int = 764_000,
+                                   timeout: float = 120.0,
+                                   mode: str = "jwt") -> dict:
+        """Capture ``(addr, value)`` for every write ``target_fn`` makes through
+        the u32 writer during one ``hsw(jwt)`` — the write analogue of
+        :meth:`capture_reads_in_function`.
+
+        Redirects only the ``call writer`` sites **inside** ``target_fn`` to a
+        recording wrapper, so writes made by any other function (the PoW inner
+        loop writes through the same helper) are excluded. Uses a LINEAR ring —
+        the FIRST ``n_slots`` writes survive — because a key schedule is written
+        early in the function, so linear beats circular here. Returns
+        ``{"writes": [(addr,value)...], "slots_used", "call_sites", "token",
+        "err"}``. Point ``target_fn`` at a :func:`find_rcon_aes_funcs` candidate
+        to scope capture to the n-token AES path.
+        """
+        u32w = writer_idx if writer_idx is not None else find_u32_writer(self.mod)
+        if u32w is None:
+            raise RuntimeError("no u32 writer found on this build")
+        GATE, CTR = self._GATE, self._RCTR
+        wf = next((x for x in self.mod.functions if x["func_idx"] == u32w), None)
+        if wf is None:
+            raise KeyError(f"no function {u32w}")
+        writer = ModuleWriter(self.mod)
+
+        def slot(off: int) -> bytes:
+            b = _c(ring_base) + _c(CTR) + _LOAD + _c(8) + _MUL + _ADD
+            return b + (_c(off) + _ADD) if off else b
+        code = bytearray()
+        code += _lget(0) + _lget(1) + _lget(2) + _call(u32w)          # real write
+        code += _c(GATE) + _LOAD + _IF_VOID
+        code += _c(CTR) + _LOAD + _c(n_slots) + _LT_U + _IF_VOID
+        code += slot(0) + (_lget(0) + _lget(2) + _ADD) + _STORE       # addr=base+off
+        code += slot(4) + _lget(1) + _STORE                           # value
+        code += _c(CTR) + _c(CTR) + _LOAD + _c(1) + _ADD + _STORE     # ctr++
+        code += _END + _END + _END
+        wrapper = writer.add_function(wf["type_idx"], [], bytes(code))
+        n = redirect_calls_in_function(self.mod, writer, target_fn, u32w, wrapper)
+        add_peek_poke(self.mod, writer)
+        patched = writer.emit()
+
+        res = self._run(patched, {CTR: 0}, GATE, {"ring": (ring_base, n_slots * 8)},
+                        timeout=timeout, mode=mode)
+        raw = res["ring"]
+        writes = []
+        for i in range(n_slots):
+            a, v = struct.unpack_from("<II", raw, i * 8)
+            if (a, v) == (0, 0):
+                break
+            writes.append((a, v))
+        return {"writes": writes, "slots_used": len(writes), "call_sites": n,
+                "token": res["__token"], "err": res["__err"]}
+
     def capture_ct_writer_ring(self, n_slots: int = 16384,
                                ring_base: int = 900_000,
                                fnid: bool = False,
@@ -919,10 +1019,17 @@ def _main(argv=None):
         print(f"page readers  : {loc.page_readers}")
         print(f"fixslice ks   : {loc.fixslice_funcs}  (request/response path)")
         print(f"encrypt entry : {loc.encrypt_entry}   (request path; fires 0x on hsw(jwt))")
-        print("aes core candidates (best first; the n-token encryptor is among these):")
-        for idx, score, d in loc.aes_cores[:8]:
+        print("aes core candidates (mask-based; these are the REQUEST/response "
+              "fixslice path — they fire 0x during hsw(jwt)):")
+        for idx, score, d in loc.aes_cores[:6]:
             print(f"  fn {idx:5d}  score={score:6d}  sig={d['sig']} xor={d['xor']} "
                   f"and={d['and']} masks={d['masks']} direct_mem={d['direct_mem']} body={d['body']}")
+        rcon = find_rcon_aes_funcs(tk.mod)
+        print("n-token AES-path candidates (inline AES-256 Rcon; DO fire on "
+              "hsw(jwt) — this is the n-token path, not the fixslice funcs above):")
+        for idx, nr, d in rcon[:8]:
+            print(f"  fn {idx:5d}  rcon={nr}/10  writes_u32w={d['writes_u32w']:4d} "
+                  f"shl={d['shl']:4d} body={d['body']}")
         print("(for the ciphertext location + emitter, run: locate-ct)")
         return 0
 

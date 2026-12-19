@@ -710,3 +710,148 @@ Removed 42 experimental scripts from `tools/`:
 - `tools/update_keys.py` - main key extraction script
 - `tools/ntoken_keystream.json` - keystream oracle for future work
 - `tools/browser_pairs.json` - collected IV/CT pairs
+
+## Update 2026-12-18: the live n-token tools were aimed at the wrong AES path
+
+A fresh pinned-build session (build `c1200102fe22…`, wasm sha256 `8bf8de28…`,
+1168 functions) produced a concrete diagnosis that **corrects** the live tooling
+and re-confirms the wall from a new angle. Everything below is reproducible with
+the `ntoken_toolkit` census + a pinned `--version`.
+
+### The mis-targeting bug (why the automated n-token path never worked)
+
+`recover_n_token_plaintext()` and `recover_ntoken_master_live()` both locate
+their target with `_find_encrypt_entry()`, which ranks functions by **fixslice**
+key-schedule callees. On this build that returns **fn 1323** — and a gated
+call-census proves the fixslice KS funcs **and** that entry fire **zero times
+during `hsw(jwt)`**:
+
+| role | funcs | calls during `hsw(jwt)` |
+|------|-------|--------------------------|
+| fixslice KS (request/response path) | 626, 1000, 1323 | **0** |
+| `_find_encrypt_entry()` result | 1323 | **0** |
+
+So the plaintext tap never fires: `recover_n_token_plaintext()` returns a buffer
+that is still **all zeros** (`_looks_like_ntoken_plaintext → False`), and the
+"keystream" `ct ⊕ pt` degenerates to `ct`. The request/response extractor is
+correct for *its* path (hsw(1)/hsw(0)), but the n-token uses a **different** AES
+that the fixslice fingerprint cannot see. This is exactly why the automated
+n-token recovery has always come back empty.
+
+### The real n-token AES functions (identified structurally)
+
+A broad call-census (all functions, `body ≥ 120`, gated to `hsw(jwt)`) plus an
+AES fingerprint pass locates the n-token path by a different signature:
+**single-fire functions carrying the full AES-256 round-constant set inline**
+`{0x01,0x02,0x04,0x08,0x10,0x1b,0x20,0x36,0x40,0x80}` and writing through the
+same u32 writer (fn `320`) the request path uses:
+
+| fn | calls | body | inline Rcon | shl | writes via fn320 |
+|----|-------|------|-------------|-----|------------------|
+| 932  | 1 | 18010 | 10/10 | 400 | 239 |
+| 1245 | 1 | 14491 | 10/10 | 397 | 192 |
+| 1025 | 1 | 17120 | 10/10 | 235 | 189 |
+| 1147 | 1 | 28779 | 10/10 |  71 | 263 |
+| 1260 | 1 | 18097 | 10/10 |  12 |  94 |
+
+These fire during `hsw(jwt)` (the fixslice funcs do not), so they — not the
+fixslice path — are the n-token AES. The PoW flood is elsewhere (fn `762`
+≈7.5M calls, `906` ≈1.8M, `620/641` ≈0.7M).
+
+### Scoped writer capture of those functions — still no key (wall re-confirmed)
+
+Redirecting only the `call 320` sites **inside** the union of the Rcon functions
+to a recording wrapper (precise function-scoping, no PoW contamination) captured
+**715 direct writes** in one `hsw(jwt)`. They are **virtual-machine bookkeeping,
+not AES round keys** — page pointers (`0x00110df0`, `0x00110f20`), small control
+ints (`0x36`, `0x14`, `0x09`), repeated `0x80000000` bit-plane masks, u64
+refcounts. No contiguous stride-4 schedule run survives; the longest is 14 words.
+Every reconstruction — address-ordered and capture-ordered 8-word windows (LE/BE,
+reversed), stride-8 bitslice pairs, low-byte packing, and the fixslice
+`_masters_from_stream` inversion — was falsified against the live token by the
+key-free oracle (`AES-256-CTR decrypt → _looks_like_ntoken_plaintext`). **Zero
+hits.**
+
+Net: the n-token AES runs inside the **virtualized/paged interpreter** (the Rcon
+functions dispatch every memory op through helper leaves; their direct writes are
+only VM state), so the round-key schedule never materialises as contiguous words
+in the writer stream — the same invariant as before, now shown for the *correct*
+functions, not the request path.
+
+### Sharpened next lever
+
+The paged **write** interception is exhausted on the n-token path too. The
+remaining falsifiable experiments, in order of leverage:
+
+1. **Key-free real keystream first.** Retarget the plaintext tap away from
+   `_find_encrypt_entry` (fixslice) onto the n-token encrypt orchestrator (one of
+   the single-fire Rcon functions, or the ct emitter from `locate_ciphertext`),
+   so `ct ⊕ pt` yields a *correctly-aligned* keystream on a live build (the
+   existing tap returns zeros). That keystream makes every subsequent key
+   hypothesis instantly falsifiable with `forward_test_schedule` / a raw
+   `AES_ECB(key, iv‖be32(0))` check.
+2. **Interpreter-level operand tap.** Because add-round-key is executed by a
+   helper call (not an inline `i32.xor`), capture the **arguments** of the
+   arithmetic/XOR helper while scoped to the n-token encrypt — the round-key word
+   is one operand. This needs the helper's role pinned first.
+3. Manual WASM debugging in DevTools remains the fallback, as previously noted.
+
+Reusable harness added this session: a structural n-token-AES locator (inline
+full-Rcon + fires-on-jwt) and a scoped **writer** capture (the read-scoped
+marquee's write analogue), both pinned per build.
+
+## Update 2026-12-19: the post-run memory dump does NOT yield a keystream
+
+Followed the "real keystream first" lever (dump linear memory after `hsw(jwt)`,
+find the plaintext, `ks = ct ^ pt`). It does not work, for two independently
+confirmed reasons — a useful dead-end to record so it is not retried blindly.
+
+### `_looks_like_ntoken_plaintext` false-positives on a STATIC buffer
+
+A full-memory dump after `hsw(jwt)` has exactly one region that passes
+`_looks_like_ntoken_plaintext`: a ~2 KB buffer at a stable address (`0x104810`
+on build `c1200102fe22`). It is **static** — byte-identical across three runs
+with three different tokens/IVs except a single byte at offset 2064. A real
+per-token plaintext (timing, fingerprint, counters) cannot be static, so this
+is a constant template/scratch region, not the plaintext. The heuristic is too
+loose on raw memory (>=700 B + >=3 `01 00..00` u64 markers is trivially met by a
+mostly-zero structured buffer). `ct ^ (that buffer)` is therefore meaningless,
+and its leading bytes look falsely "constant" only by coincidence.
+
+### The ciphertext is not contiguous in linear memory
+
+Searching the dump for the token's own `ct[:32]` (and `ct[64:96]`) returns
+**NOT FOUND**: the n-token ciphertext is never laid down as a contiguous block
+in linear memory (it is assembled scattered/paged, or written straight into the
+returned base64). So there is no in-memory `ct` to align a plaintext against —
+the dump-and-XOR premise has no ground truth.
+
+Diffing two runs' full dumps, the per-token data lives in a scattered/paged
+working area: the largest varying block is ~12 KB at `0x118aec` (carrying `u64=1`
+markers), plus ~20 smaller varying runs (256 B–4 KB) around `0x116000-0x11e000`.
+None is a clean contiguous plaintext or ciphertext.
+
+### Consequence for the earlier key scans
+
+The exact-oracle memory scans (raw 32-byte master; AES-256 key-expansion
+recurrence, fwd/rev, all ct alignments) were run against the **invalid**
+keystream above, so their negative results are **inconclusive** — they must be
+re-run once a *true* keystream is obtained, not cited as "key absent from
+memory."
+
+### Call graph of the AES nest (for the next lever)
+
+`1147 -> 846 -> {932, 1025, 232, 948, 823}`. A scoped read capture on hub `846`
+via word-reader `404` (7194 reads) is dominated by a constant template
+(`read[0] = 0x51ca7dcb = LE(buf[8:12])`; top-repeated words match the static
+buffer), i.e. 846/404 reads the template, not round keys.
+
+### Corrected next lever
+
+A true keystream/plaintext requires a **mid-encryption tap**, not a post-run
+dump: capture the CTR-XOR operands (plaintext word and keystream word as they
+are combined) or the per-block keystream output as it is produced, scoped to the
+encrypt driver. Only then is `AES(K, iv||be32(start)) == ks_block0` a valid
+oracle; the master is still not in linear memory in any plain/expanded form
+observed so far (locals or bitsliced). DevTools WASM breakpoints remain the
+fallback.
