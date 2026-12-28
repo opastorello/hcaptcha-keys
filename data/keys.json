@@ -1,6 +1,6 @@
 {
   "version": "650d2ce07170ae4fd551bfd3c2419f66632fb1c61894be52e4315d0a3122eea8",
-  "last_checked": "2026-12-28T18:07:52.692Z",
+  "last_checked": "2026-12-28T18:34:55.671Z",
   "last_updated": "2026-12-28T18:07:52.692Z",
   "hsw": {
     "cipher": "AES-256-GCM",
@@ -18,7 +18,8 @@
       "u32_writer": 840,
       "fixslice_functions": []
     },
-    "extracted_at": "2026-12-28T18:07:52.692Z"
+    "extracted_at": "2026-12-28T18:07:52.692Z",
+    "last_checked": "2026-12-28T18:34:55.671Z"
   },
   "hsj": {
     "cipher": "AES-256-GCM",
