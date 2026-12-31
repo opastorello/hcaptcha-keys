@@ -1,5 +1,9 @@
-"""n-token AES-256-CTR cipher (the solved cipher, docs/19): keystream,
-wire splitting, decrypt round-trip, and the plaintext-shape validator."""
+"""Legacy n-token AES-256-CTR hypothesis (superseded — see test_ntoken.py).
+
+These tests only pin the *internal* behaviour of the earlier AES-CTR model
+(wire split, CTR keystream, structure heuristic). They do **not** describe the
+real hCaptcha n-token, which is not AES-CTR; the real format is specified in
+``research/ntoken-format.md`` and tested in ``tests/test_ntoken.py``."""
 import base64
 import os
 import pytest

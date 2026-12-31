@@ -20,21 +20,25 @@ Returns up to SEVEN AES-256 master keys per build:
     * fingerprint_blob_key   — deterministic ``SHA-256(hsw.n_key)``; a
                                per-build identifier.
 
+.. note::
+
+   **n-token correction (2026-12-31).** The n-token is not AES-CTR and has no
+   AES master key; its real construction is described in
+   ``research/ntoken-format.md`` and implemented in ``hcaptcha.ntoken``. The
+   ``n_key`` / ``fingerprint_blob_key`` capture path below is a legacy
+   artifact of the earlier AES hypothesis and should not be interpreted as an
+   n-token key.
+
 Verification status per key:
   - HSJ keys:                AST-patched key-schedule stack frame; the
                              bundle's own AES output is the witness.
   - HSW encrypt/decrypt:     AES-256-GCM round-trip against the live
                              bundle (mathematically verified).
-  - HSW n_key:               STRUCTURAL — the 32 bytes are the AES
-                             master-key buffer the bundle feeds into its
-                             n-token key schedule, build-static across
-                             all calls/records. The n-token body cipher
-                             is AES-256-CTR (counter ``iv||be32``, see
-                             ``the n-token cipher notes``); the
-                             key is reported as captured but end-to-end
-                             external decryption needs the master in a
-                             usable form (the captured value is fixslice
-                             round-key state, not a standard master).
+  - HSW n_key:               LEGACY (see the note above) — 32 bytes captured
+                             at a key-schedule-looking call site and reported
+                             as the n-token "key" under the earlier AES-CTR
+                             hypothesis. The real n-token is not AES; use
+                             ``hcaptcha.ntoken`` and ``research/ntoken-format.md``.
   - HSW fingerprint_blob_key: structural — equals SHA-256(hsw.n_key);
                              always reproducible from the same capture.
 

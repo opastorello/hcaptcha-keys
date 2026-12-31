@@ -19,6 +19,7 @@ from .hsw_bridge import HSWBridge, HSWAnalyzer
 from .hsw_client import HSW
 from . import hsw_crypto
 from . import hsw_pow
+from . import ntoken
 from . import hsw_n_key_capture
 from .hsw_n_token_decrypt import decrypt_n_token, NTokenError
 
@@ -31,6 +32,7 @@ __all__ = [
     "HSW",
     "hsw_crypto",
     "hsw_pow",
+    "ntoken",
     "hsw_n_key_capture",
     "decrypt_n_token",
     "NTokenError",

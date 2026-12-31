@@ -1,4 +1,17 @@
-"""hsw n-token decryption — public API.
+"""hsw n-token decryption — public API (LEGACY / SUPERSEDED).
+
+.. warning::
+
+   **Superseded (2026-12-31).** The AES-256-CTR model described below is
+   **incorrect** for hCaptcha's n-token. The real n-token is a custom
+   construction — a ``1188`` container (``0x00 ‖ leftover ‖ W×u32le ‖ 0x05``)
+   around a ``284``/``888`` stream cipher keyed by the per-challenge JWT ``d``
+   claim XOR a 32-byte build-static constant ``K``; there is no AES, no
+   ``tag(16)``/``iv(12)``/``version`` layout, and no build-static AES master
+   key. See ``research/ntoken-format.md`` and the reference implementation in
+   ``hcaptcha.ntoken`` (``decode_n`` / ``encode_n``). This module is retained
+   only as a historical record of the earlier hypothesis and for its generic
+   fixslice helpers.
 
 The n-token
 ===========
@@ -64,8 +77,8 @@ to decode to a Python object.
 
 Raises ``NTokenError`` if every strategy failed.
 
-State of the world (2026-06)
-============================
+State of the world (2026-06) — superseded, see the warning above
+================================================================
 The **cipher is solved**: AES-256-CTR with counter ``iv || be32(i)``
 (see ``the n-token cipher notes``). Two things ship:
 
