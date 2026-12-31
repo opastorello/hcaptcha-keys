@@ -14,7 +14,7 @@ understand the *security posture* — where the real barrier is and why.
 ```
 checksiteconfig ──▶ features{enc_get_req} + c.req (hsw PoW challenge)
       │
-   window.hsw(jwt) ──▶ PoW/n-token (Hashcash + SHA-1, build-static AES)
+   window.hsw(jwt) ──▶ PoW/n-token (Hashcash + SHA-1; n-token sealed with a custom stream cipher, not AES)
       │
   getcaptcha  (POST, AES-256-GCM encrypted request ⇄ encrypted response)
       │                 request  = [ hsw-token , Ext(enc client telemetry) ]

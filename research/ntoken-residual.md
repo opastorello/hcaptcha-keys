@@ -1,21 +1,62 @@
-# The n-token key — the open residual (research notes)
+# The n-token — reversed (was: "the open residual", research notes)
+
+> **CORRECTION (2026-12-31): the n-token is solved, and this document's central
+> premise is wrong.** The n-token is **not** AES-256-CTR, has **no**
+> `ct(N) ‖ tag(16) ‖ iv(12) ‖ ver(1)` wire layout, has **no** build-static AES
+> master key, and there is **no** AES (virtualised or otherwise) in the n path.
+> The real construction is a custom 32-byte ARX hash (`284`), a 32-byte-state
+> stream generator (`888`), and a 31-bit modular-permutation container (`1188`),
+> keyed by the per-challenge JWT `d` claim XOR a 32-byte build-static constant
+> `K`:
+>
+> ```
+> raw    = b64decode(n) = 0x00 ‖ leftover ‖ W×u32le ‖ 0x05      (len = 4W+3)
+> sealed = inv1188(raw)
+> payload = (sealed XOR stream888(hash284(JWT.d) XOR K))[1:]
+> ```
+>
+> See [`ntoken-format.md`](./ntoken-format.md) for the full specification and
+> [`../src/hcaptcha/ntoken.py`](../src/hcaptcha/ntoken.py) for a working decoder
+> (pinned to build `6ca8b47b`, tested by `tests/test_ntoken.py` with a
+> synthetic vector of the same wire shape).
+>
+> **What this means for the log below.** The entries from 2026-11-30 to
+> 2026-12-19 are retained as a historical record of an investigation that
+> assumed the wrong cipher. Wherever this document says "AES-256-CTR",
+> "build-static n-token master key", "separate AES block", "Rcon AES
+> functions", "bytecode VM", or "open residual", that framing is superseded:
+> the negative results were negative for a construction the token does not use,
+> and the actual per-build constant `K` is present in the bundle (as 32
+> byte-valued constants) and the per-challenge key is the JWT `d` claim. The
+> 2026-12-18 and 2026-12-19 sections carry individual correction notes.
 
 The request / response (hsw) and the fingerprint (hsj) keys are fully recovered,
-verified, and published hourly. The **n-token key is the one that resists** — and
-this note documents, honestly, *why*, with the concrete leads for a future crack.
-It matches the pre-existing project note ("the per-build n-token master key is
-never materialised as 32 contiguous bytes").
+verified, and published hourly. The n-token (the `window.hsw(jwt)` output) is
+solved as well — it is described in
+[`ntoken-format.md`](./ntoken-format.md); the notes below document how the
+earlier AES-CTR hypothesis was investigated and eventually falsified.
 
 ---
 
 ## What the n-token is
 
-`window.hsw(jwt)` returns the **n-token** (the PoW + fingerprint blob). Cipher:
-**AES-256-CTR**, counter block `iv || be32(counter)`. The token wire form is
-`ct(N) || tag(16) || iv(12) || ver(1)`; the 16-byte trailing block is a separate
-AES block, not a MAC. The key is **build-static** (same for every n-token of a
-given asset build), so recovering it would decrypt any third party's n-token for
-that build.
+`window.hsw(jwt)` returns the **n-token** (the PoW + fingerprint blob). Its
+actual format (build `6ca8b47b`) is:
+
+```
+raw = b64decode(n) = 0x00 ‖ leftover ‖ W×u32le ‖ 0x05        (len(raw) = 4W+3)
+sealed = inv1188(raw)                 # 31-bit bit-pack + modular permutation
+buf    = sealed XOR stream888(state)  # buf[0] = 0x00, payload = buf[1:]
+state  = hash284(JWT payload "d") XOR K
+```
+
+The key material is the **per-challenge JWT `d` claim** (a 296-char session
+string) plus a 32-byte **build-static XOR constant `K`**; there is no
+build-static AES master key, no `tag`/`iv`/`version` fields, and no AES in the
+n path. See [`ntoken-format.md`](./ntoken-format.md) §1–§2 for the exact
+constants, passes, payload tape format, and verification. The remainder of this
+file is the historical investigation (kept for the record; see the correction
+notes on the 2026-12-18/19 entries).
 
 ## What a live dissection shows (build `ad5b825b…`, 2026-11-30)
 
@@ -256,18 +297,20 @@ precisely to the AES call.
 ## What works today without the key
 
 - **request / response / hsj keys** — fully recovered + verified + published.
-- **Reading your *own* n-tokens** — a key-free plaintext capture is possible once
-  the encrypt entry's virtual read-trace is reconstructed (path 1 above).
-  Decrypting a *third party's* n-token is what still needs the key.
+- **n-token** — **solved**: decoded with the per-challenge JWT `d` claim and
+  the build constant `K` (`src/hcaptcha/ntoken.py`, see
+  [`ntoken-format.md`](./ntoken-format.md)). No memory capture is needed, and
+  no key "recovery" is involved: the `d` claim is carried in the request's
+  `c.req` JWT, and `K` is a 32-byte constant embedded in the build.
 
 ## Status
 
-Parked as the **open residual**, with a materially sharper diagnosis this session:
-the n-token uses a distinct, paged-virtual-memory, bit-sliced AES behind a heavy
-PoW, so the fixslice write-interception that solved request/response does not
-transfer. The three protocol keys that matter are solved and shipping; the n-token
-key is a separate, bounded RE project with the clear, falsifiable next experiments
-above.
+**Solved (2026-12-31).** The n-token is not AES-CTR and does not use a
+build-static AES master key; it is `1188(seal(payload))` with
+`seal = (0x00 ‖ payload) XOR stream888(hash284(JWT.d) XOR K)`, as specified in
+[`ntoken-format.md`](./ntoken-format.md). The "open residual" framing and the
+AES-CTR/bytecode-VM diagnosis below are retained only as a historical record of
+the investigation.
 
 ## Update 2026-12-07: Broad census + function identification
 
@@ -713,6 +756,13 @@ Removed 42 experimental scripts from `tools/`:
 
 ## Update 2026-12-18: the live n-token tools were aimed at the wrong AES path
 
+> **Correction (2026-12-31):** the conclusion that these single-fire "Rcon"
+> functions are a *different* AES implementing the n-token is wrong. There is
+> no AES in the n path at all (`research/ntoken-format.md` §1.5): the actual
+> pipeline is `284`/`888`/`1188`/`618`. The inline AES-256 Rcon constants and
+> "virtualised interpreter" signature are a false lead; the tools below were
+> instrumenting the wrong primitives, not the wrong AES variant.
+
 A fresh pinned-build session (build `c1200102fe22…`, wasm sha256 `8bf8de28…`,
 1168 functions) produced a concrete diagnosis that **corrects** the live tooling
 and re-confirms the wall from a new angle. Everything below is reproducible with
@@ -802,6 +852,15 @@ marquee's write analogue), both pinned per build.
 
 ## Update 2026-12-19: the post-run memory dump does NOT yield a keystream
 
+> **Correction (2026-12-31):** the memory observations are consistent with the
+> real construction — raw linear memory is an encrypted image and the wasm
+> works on logical (paged) memory — but the inferences from them are not. The
+> n-token is not AES-CTR, so "no keystream from a dump" says nothing about a
+> key; `raw[0] = 0x00` is the 1188 container header (not a ciphertext byte) and
+> the trailing bytes are packed container words plus the literal `0x05` (not
+> `tag(16)‖iv(12)‖ver(1)`). The real plaintext/keystream are described in
+> `research/ntoken-format.md`.
+
 Followed the "real keystream first" lever (dump linear memory after `hsw(jwt)`,
 find the plaintext, `ks = ct ^ pt`). It does not work, for two independently
 confirmed reasons — a useful dead-end to record so it is not retried blindly.
@@ -859,6 +918,17 @@ fallback.
 ---
 
 ## Update 2026-12-19 (session 2) — a validated oracle, dead-ends closed, root cause found
+
+> **Correction (2026-12-31):** this section's oracle and "root cause" are
+> invalid. `pt = ct XOR AES_ECB(K, iv‖be32(start+i))` assumes the wrong cipher
+> and the wrong wire split (`ct`/`iv` are not fields of the real container), so
+> its self-test only checks AES-CTR self-consistency and every candidate scan
+> is negative by construction. The n-token is not AES-CTR: the keystream is
+> `888(hash284(JWT.d) XOR K)` and the container is `1188`; no bytecode-VM AES
+> exists to reverse-engineer. The build-static 32-byte `K` **is** a compiled
+> constant (extractable from the wasm), while the per-challenge `d` claim is
+> the other half of the seed. See `research/ntoken-format.md` and
+> `src/hcaptcha/ntoken.py`.
 
 The previous update left the memory scans "inconclusive" for want of a true
 keystream. That was the wrong framing: a keystream is not needed to *verify* a

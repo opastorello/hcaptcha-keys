@@ -17,7 +17,7 @@ decrypts.
 | `getcaptcha` **request** body | yes | AES-256-GCM (inside msgpack `Ext(18)`) |
 | `getcaptcha` **response** body | yes | AES-256-GCM |
 | `checkcaptcha` (submission) | yes (same scheme) | AES-256-GCM |
-| n-token (`window.hsw(jwt)` output) | yes | **AES-256-CTR** (separate construction) |
+| n-token (`window.hsw(jwt)` output) | yes | custom stream cipher (`284`+`888`) + `1188` container — **not AES** |
 
 Key point: the *protocol metadata* (config, build hash, challenge JWT) travels
 in the clear; only the request/response **payloads** and the n-token are
@@ -66,17 +66,26 @@ encrypted.
 
 ## 3. The n-token cipher (distinct, and unauthenticated)
 
-- **Primitive:** AES-256-CTR, counter block `iv ‖ be32(counter)`.
-- **Wire format:** `ciphertext(N) ‖ tag(16) ‖ iv(12) ‖ version(1)`.
-- **The trailing 16-byte "tag" is NOT a MAC.** It is a *separate AES block* (the
-  encrypt entry is invoked twice — once for the body, once for a 16-byte block);
-  there is no GHASH/Poly1305/HMAC reachable in the module. So the n-token has
-  **confidentiality but no cryptographic integrity** — CTR is malleable
-  (bit-flips in ciphertext flip the same plaintext bits).
-- Research note: this is why every historical brute-force that assumed GCM on the
-  n-token failed — it tried to verify a GMAC tag that does not exist. Integrity of
-  the n-token, to the extent it matters, is a *server-side* concern (the server
-  re-derives/validates), not a client AEAD.
+- **Primitive:** a custom stream cipher — 32-byte ARX hash `284` over the
+  per-challenge JWT `d` claim, XOR a 32-byte build-static constant `K`, expanded
+  by the 32-byte-state generator `888` — followed by a reversible `1188`
+  container (LSB-first 31-bit bit pack + modular permutation over a per-build
+  modulus). **Not AES**, no CTR counter block.
+- **Wire format:** `raw = b64decode(n) = 0x00 ‖ leftover ‖ W×u32le ‖ 0x05`
+  (`len(raw) = 4W + 3`; `raw[0] = 0x00` is the container header, `raw[-1] = 0x05`
+  is a literal trailer). There is **no** `tag(16)`/`iv(12)`/`version` layout.
+- **Keying:** the keystream seed is `hash284(JWT.d) XOR K`. `d` is a
+  296-char per-challenge session string (it varies per token/attempt and is
+  carried in the request's `c.req` JWT); `K` is build-static and embedded in
+  the wasm. Decrypting a token therefore needs that token's JWT `d`, not a
+  single build-static master key.
+- **No authentication.** There is no GHASH/Poly1305/HMAC — the construction is
+  malleable (bit-flips in the sealed buffer flip the same payload bits) and the
+  `1188` permutation is invertible. Integrity of the n-token is a *server-side*
+  concern (the server re-derives/validates), not a client AEAD.
+- Full specification: [`ntoken-format.md`](./ntoken-format.md); reference
+  decoder: `src/hcaptcha/ntoken.py` (pinned to build `6ca8b47b`, tested with a
+  synthetic vector of the same wire shape).
 
 ## 4. Key management & storage
 
@@ -98,7 +107,7 @@ encrypted.
 |---|---|
 | Passive network eavesdropper | Yes (payload confidentiality on top of TLS) |
 | On-path tamperer (req/resp) | Yes (GCM AEAD rejects tampering) |
-| On-path tamperer (n-token) | **No** (CTR unauthenticated client-side) |
+| On-path tamperer (n-token) | **No** (custom stream cipher, unauthenticated client-side) |
 | Client-capable adversary (runs the bundle) | **No** — holds the keys by design; crypto is not a trust boundary here |
 | Replay into another context | Not by the cipher (empty AAD) — only app-layer session binding |
 
@@ -116,7 +125,7 @@ thesis: the cipher protects the channel, the risk model protects against bots.
 - **Weak spots (by design, not accident):**
   - Keys are necessarily client-side ⇒ recoverable; treat as *obfuscation*.
   - Empty AAD ⇒ no cryptographic context binding (relies on app layer).
-  - n-token CTR ⇒ no client-side integrity (relies on server validation).
+  - n-token stream cipher ⇒ no client-side integrity (relies on server validation).
 - **If hardening were the goal:** bind context via AAD, authenticate the n-token
   (GCM or encrypt-then-MAC), and — unavoidably — accept that any client-held key
   is extractable, so never place trust in client-side confidentiality.

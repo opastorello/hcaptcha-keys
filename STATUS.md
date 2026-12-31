@@ -101,16 +101,24 @@ matched pair with the server, not with each other), so a locally-encrypted
 request blob does not round-trip through the local decrypt entry — expected, not
 a bug.
 
-## The open residual — the n-token key
+## The n-token — solved (not AES)
 
-Separate from the hsw request/response masters (which are extracted and
-published, above), the **n-token** key remains the open problem: an
-AES-256-CTR key (counter block `iv(12) || be32(counter)`) that is build-static
-but never observable via the paged reads of the encrypt path. The full
-dissection and the (so-far negative) experiments to crack it — plus a reusable,
-pinned instrumentation harness — are documented in
-[`research/ntoken-residual.md`](research/ntoken-residual.md) and
-`src/hcaptcha/tools/ntoken_toolkit.py`.
+The n-token (`window.hsw(jwt)` output) is **not** AES-256-CTR and has no
+build-static master key. It is a custom construction: the per-challenge JWT `d`
+claim is hashed with a 32-byte ARX hash (`284`), XORed with a 32-byte
+build-static constant `K`, expanded by a 32-byte-state stream generator (`888`),
+and wrapped in a reversible `1188` container
+(`raw = 0x00 ‖ leftover ‖ W×u32le ‖ 0x05`). Decoding needs the token's JWT `d`
+claim (carried in the request's `c.req`); `K` is embedded in the bundle.
+
+- Full specification: [`research/ntoken-format.md`](research/ntoken-format.md)
+- Reference decoder/encoder: `src/hcaptcha/ntoken.py` (pinned to build
+  `6ca8b47b`, tested with a synthetic vector by `tests/test_ntoken.py`)
+- The earlier AES-CTR investigation is kept as a historical log in
+  [`research/ntoken-residual.md`](research/ntoken-residual.md) (with a
+  correction banner); `src/hcaptcha/hsw_n_token_decrypt.py`,
+  `hsw_n_key_capture.py` and `tools/ntoken_toolkit.py` are superseded on the
+  n-token model.
 
 ## Implementation files
 
@@ -118,9 +126,10 @@ pinned instrumentation harness — are documented in
 - `src/hcaptcha/hsw_keys_local.py`       - self-verifying local master-key extraction (writer interception)
 - `src/hcaptcha/hsw_bridge.py`           - local WASM oracle: encrypt (hsw 1) + decrypt (hsw 0)
 - `src/hcaptcha/hsw_crypto.py`           - pure-Python AES-256-GCM encrypt/decrypt
-- `src/hcaptcha/hsw_n_token_decrypt.py`  - n-token decrypt + round-key recovery
+- `src/hcaptcha/ntoken.py`               - n-token codec (reference build 6ca8b47b; not AES)
+- `src/hcaptcha/hsw_n_token_decrypt.py`  - legacy AES-CTR n-token code (superseded)
 - `src/hcaptcha/tools/fixslice.py`       - faithful RustCrypto fixslice32 port (+ self-test)
-- `src/hcaptcha/tools/ntoken_toolkit.py` - pinned/structural n-token instrumentation harness
+- `src/hcaptcha/tools/ntoken_toolkit.py` - pinned/structural WASM instrumentation harness (legacy n-token notes)
 - `src/hcaptcha/tools/wasm_disasm.py` / `wasm_writer.py` - WASM parse/patch
 
 ## References

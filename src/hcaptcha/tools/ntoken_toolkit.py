@@ -1,5 +1,17 @@
 """n-token instrumentation toolkit — pinned, structural, reusable.
 
+.. warning::
+
+   **Superseded framing (2026-12-31).** The n-token is **not** AES-CTR and does
+   not contain a virtualised bit-sliced AES; the real construction is the
+   ``1188`` container + ``284``/``888`` stream cipher keyed by the JWT ``d``
+   claim and a build-static constant ``K`` (see ``research/ntoken-format.md``
+   and ``hcaptcha.ntoken``). The "open residual" / "AES core" language below is
+   the historical hypothesis this toolkit was built to investigate. The
+   instrumentation machinery (structural location, writer/reader interception,
+   call census, rings) remains usable for general WASM analysis, but its
+   n-token-AES targeting is obsolete.
+
 Background
 ==========
 The request / response / hsj keys are solved and published hourly. The

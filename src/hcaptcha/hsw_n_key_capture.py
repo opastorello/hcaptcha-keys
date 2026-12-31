@@ -1,6 +1,13 @@
 """Capture the n-token AES key by instrumenting the WASM key-schedule
 function(s) and dumping their argument buffers.
 
+.. warning::
+
+   **Superseded (2026-12-31).** The n-token is not AES-CTR and has no AES key
+   schedule; the AES-CTR model below is incorrect. See
+   ``research/ntoken-format.md`` and ``hcaptcha.ntoken``. This script is kept
+   only as a historical record of the earlier instrumentation attempt.
+
 Background
 ==========
 Phase 1 (call-graph BFS over the hsw.wasm module) identified the AES

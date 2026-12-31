@@ -23,8 +23,8 @@ A page embedding hCaptcha loads, from `newassets.hcaptcha.com/c/<version>/`:
 | Asset | Role |
 |-------|------|
 | `hcaptcha.js` | visible UI loader / widget bootstrap (`js.hcaptcha.com/1/api.js` injects it) |
-| `hsj.js` | `inspekt_client` — asm.js fingerprint collector + n-token path (textbook AES, keys live in a JS heap) |
-| `hsw.js` | wasm-bindgen Rust module — proof-of-work + request/response AEAD (RustCrypto `fixslice32` AES) |
+| `hsj.js` | `inspekt_client` — fingerprint collector/payload bundle (its own legacy `ct‖tag‖iv‖0x00` AES-GCM format, see `algorithm.py`; not the hsw n-token) |
+| `hsw.js` | wasm-bindgen Rust module — proof-of-work + request/response AEAD (RustCrypto `fixslice32` AES) + n-token |
 
 `<version>` is a 64-hex build hash that **rotates frequently** and is also
 **bucketed**: which build you are served depends on `(host, sitekey, caller IP)`,
@@ -65,9 +65,12 @@ this is the authoritative build identifier for key extraction.
   - `response_key` → `decrypt_resp_data` (`window.hsw(0, blob)`) — server → client.
   - A matched pair **with the server**, not with each other; constant for a given
     build (they rotate when `<version>` rotates).
-- **n-token cipher** (the PoW/fingerprint blob): AES-256-CTR, counter block
-  `iv || be32(counter)` — distinct from the GCM request/response path. Its key is
-  the open residual ([`ntoken-residual.md`](./ntoken-residual.md)).
+- **n-token cipher** (the PoW/fingerprint blob): a custom construction — 32-byte
+  ARX hash `284` over the JWT `d` claim XOR a 32-byte build-static constant `K`,
+  expanded by the 32-byte-state stream generator `888`, then wrapped by the
+  reversible `1188` container (`0x00 ‖ leftover ‖ W×u32le ‖ 0x05`). **Not AES**
+  and not AES-CTR; there is no `tag`/`iv`/`version` layout. Full specification:
+  [`ntoken-format.md`](./ntoken-format.md).
 
 **Key storage.** In `hsw.js` the AES schedule uses RustCrypto `fixslice32`; the
 round keys never sit in linear memory as 32 contiguous plaintext bytes (they are
@@ -191,26 +194,14 @@ constants `0x5A827999` / `0x6ED9EBA1` present in the `hsw.js` WASM. Stamp format
 leading-zero bits; verification is a single SHA-1 (the intended asymmetry). See
 [`pow-hsw.md`](./pow-hsw.md).
 
-**Note on `hsw_pow.py` staleness:** The repo's solver reads difficulty from `d`
-(`bits = int(payload.get("d", 0))`, line 209), but on current builds `d` is a
-296-byte blob, not an integer. The solver needs updating to read from `s`. On
-build `f84a35c` with `s=17`, calling `int("OyMtrkm5Tf…")` raises `ValueError` —
-i.e. **`hsw_pow.py` was written against an older build where `d` was the
-difficulty integer**. The fix: `bits = int(payload.get("s", 0))`. This is a
-`int("OyMtrkm5Tf…")` raises `ValueError` right at line 209 — i.e. **`hsw_pow.py`
-was written against an earlier build and cannot parse this one** (a concrete,
-reproducible staleness finding, not a guess). The bit-difficulty on f84a35c
-must therefore be one of the integer fields (`f=0`, `s=17`, `c=1000`);
-[`pow-hsw.md`](./pow-hsw.md) notes hCaptcha difficulties are *typically multiples
-of 4*, which does **not** single out `s=17`. **Which integer carries the
-difficulty on this build is NOT resolved in this session** — settling it needs
-reading the `hsw.js` WASM's JWT parse, or a server-accepted test-solve. No mapping
-is asserted here beyond what is proven: `d` is opaque data, and the solver's
-`d`-as-difficulty assumption is stale.
+**Note on `hsw_pow.py`:** the solver reads the bit-difficulty from the JWT's
+`s` field (`bits = int(payload.get("s", 0))`); `d` is the 296-char session
+string (which is also the key input for the n-token seal, see
+[`ntoken-format.md`](./ntoken-format.md) §1.2) and is treated as opaque data.
 
-- `window.hsw(c.req)` consumes the job and emits the **n-token** (AES-256-CTR-
-  wrapped; that key is the open residual,
-  [`ntoken-residual.md`](./ntoken-residual.md)).
+- `window.hsw(c.req)` consumes the job and emits the **n-token** (custom
+  `284`/`888`/`1188` construction keyed by the JWT `d` claim and build constant
+  `K`; see [`ntoken-format.md`](./ntoken-format.md)).
 - Role: a **cost function** (economic rate-limiting via burned CPU), *not* a
   detector. Computing it is pure CPU/crypto — it does **not** touch the visual
   challenge.
